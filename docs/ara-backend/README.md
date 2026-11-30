@@ -1,68 +1,62 @@
-# How this branch differs from `main`
+# Ara2 backend branch
 
-This branch is the Ara2 source that the Ara2 physical-implementation backend pins and synthesizes. It is `main` plus the setup used for the AdhAra (NMAra) DAC comparison: the
-high-bandwidth system, power windows in the kernels, FP32/FP16 kernel variants with precision
-selection, kernels written with the same instruction stream as NMAra, and the `perf_eval` sweep.
+This branch is the Ara2 source that the Ara2 physical-implementation backend pins and synthesizes, and
+the Ara2 baseline of the AdhAra (NMAra) comparison. It is `main` (at `11ce9fab`) plus:
 
-Read this file before changing the branch, adding a kernel or rebasing onto `main`. All documents of
-this branch live in this directory:
+- the high-bandwidth system (`64*NrLanes`-bit AXI) and `LatFCompEW32 = 5`;
+- FP64/FP32/FP16 variants of the measured kernels, selected by a precision token in their arguments;
+- kernels with the same instruction stream as NMAra's (hoisted constants, fused operations);
+- power windows (VCD start/stop triggers) inside the kernels;
+- the `scripts/perf_eval` throughput and verification sweeps.
+
+Read this file before changing the branch, adding a kernel or rebasing onto `main`. Documents:
 
 | File | Content |
 |---|---|
-| `README.md` | this file: every difference from `main`, the conventions, how to add a kernel, how to rebase |
-| `perf_eval.md` | the `scripts/perf_eval` throughput and verification sweeps |
-| `fpu_latency.md` | the FP-compare latency fix (now on `main` too) and the unfixed FP32 FMA latency issue |
+| `README.md` | this file: every difference from `main`, the kernel conventions, how to add a kernel, how to rebase |
+| `perf_eval.md` | how to run the `scripts/perf_eval` sweeps and read their results |
 
-## 1. Origin
+## 1. Hardware
 
-- Created from `main` at `11ce9fab` (after PR #553: LLM kernels, fused intrinsic `cos`, CI artifact fix).
-- The paper branch `hp/ara-be-64` (commits `014252e8` .. `71108196`, 7 commits) was squash-merged on top,
-  then adapted as described below. `hp/ara-be-64` itself stays unchanged as the record of the paper runs.
-- The paper's Ara2 netlist was synthesized from `hp/ara-be-64` at `4ca9cd14`, before the compare-latency
-  fix. This branch has `main`'s `vmfpu.sv`, see section 3.
-
-## 2. Decisions taken when the branch was made
-
-| Topic | Decision | Why |
+| File | Difference from `main` | Note |
 |---|---|---|
-| `exp`, `log`, `cos` | hoisted versions (`kernel/*_hoist.h`): constants broadcast once before the strip loop | same instruction stream as NMAra's kernels, as in the paper |
-| `cos` | hoisted **and fused**: the nine multiply/add pairs of the Cephes `cos` are `vfmacc`/`vfmadd`/`vfnmsac` | the paper's Ara2 `cos` was fused (archived ELF: 3 `vfmacc`, 5 `vfmadd`, 1 `vfnmsac`, 5 `vfmul`, 2 `vfadd`); NMAra's `cos` is fused |
-| `softmax` | assembly `exp` with hoisted constants (`softmax/lib/exp_asm.h`) | same structure as NMAra's `softmax` (`exp_nmara.h`) |
-| `rmsnorm`, `layernorm`, `swiglu`, `geglu` | `main`'s kernels, plus the `FP32` precision token (section 5) | consistent with the other kernels and with NMAra |
-| intrinsic `*_intr_bmark` variants | kept in `cos.c`/`exp.c`/`log.c`, not called | `main.c` always calls the hoisted `*_bmark`; there is no switch |
-| `LatFCompEW32` 4 -> 5 | not applied | performance only, see `fpu_latency.md` |
-
-## 3. Hardware
-
-| File | Change from `main` | Note |
-|---|---|---|
-| `hardware/src/ara_soc.sv` | `AxiDataWidth = 64*NrLanes` (`main`: `32*NrLanes`) | the high-bandwidth system of the paper |
+| `hardware/src/ara_soc.sv` | `AxiDataWidth = 64*NrLanes` (`main`: `32*NrLanes`) | the high-bandwidth system |
+| `hardware/src/ara_soc.sv` `i_system_cut` | `.axi_req_t`/`.axi_resp_t` | needed by the `axi` version in `Bender.lock`; same change as PR #554 |
 | `hardware/tb/ara_testharness.sv` | `AxiDataWidth = 64*NrLanes` | must match `ara_soc` |
-| `hardware/tb/ara_tb.sv` | `AxiWideDataWidth = 64 * NrLanes`; `ClockPeriod = `TCK` if `TCK` is defined, else `1ns` | the backend's modelsim flow always passes `-DTCK=$(tck)` |
-| `hardware/Makefile` | `questa_version ?= 2021.3` also for `vcd_dump=1` (`main`: 2019.3) | the only change; as in NMAra |
-| `hardware/src/lane/vmfpu.sv` | none: `main`'s version | `main` has the compare-latency fix (`a987112a`), which also changed the latency-stall logic; the paper netlist had neither |
-| `hardware/src/ara_soc.sv` `i_system_cut` | `.axi_req_t`/`.axi_resp_t` | also on `main` via PR #554 |
+| `hardware/tb/ara_tb.sv` | `AxiWideDataWidth = 64 * NrLanes`; clock period `TCK` if defined, else `1ns` | the backend always passes `-DTCK=$(tck)` |
+| `hardware/include/ara_pkg.sv` | `LatFCompEW32 = 'd5` (`main`: `'d4`) | section 1.1 |
+| `hardware/Makefile` | `questa_version ?= 2021.3` also for `vcd_dump=1` (`main`: 2019.3) | |
 
-Not taken from the paper branch: the time-window `sim-vcd` target, `hardware/scripts/run_vcd.tcl`,
-`hardware/scripts/run_gatesim.tcl`, the `do_file` variable and the `ifneq ($(vcd_dump),1)` guards in
-`hardware/Makefile`. Gate-level simulation and power-window VCDs are done by the backend.
+Gate-level simulation and the power-window VCDs are done by the backend, not by this repository.
 
-## 4. Apps infrastructure
+### 1.1 `LatFCompEW32 = 5`
 
-| File | Change | Effect |
+`LatFCompEW32` is the pipeline depth of the FP32 FMA slice of FPnew (Ara2's FMA is PARALLEL: one slice
+per format). With `main`'s 4, FP32 results come back one cycle earlier than FP64 results
+(`LatFCompEW64 = 5`) and their write-back hits the VRF bank that the next dependent instruction is
+reading. The round-robin bank arbiter gives the bank to the read, the result queue fills and the FPU
+stalls: FP32 kernels that chain FMAs run slower than FP64 at equal bytes. With 5, as FP64, this
+does not happen (`LatFMax` is unchanged). Effect on 8 lanes, full size: `fconv2d` 21 % and `exp`,
+`log`, `cos`, `softmax`, `layernorm`, `swiglu`, `geglu` 4-7 % fewer cycles, `rmsnorm` 2 % more,
+others within 0.4 %; small sizes up to 10 % more (`gemv` at 128 columns).
+
+## 2. Apps infrastructure
+
+| File | Difference from `main` | Effect |
 |---|---|---|
-| `apps/Makefile` | `app_prec_defines_template`: every `FP64`/`FP32`/`FP16` token in `def_args_<app>` becomes `-D<TOK>=1` for that app only (target-specific `ENV_DEFINES`) | precision selection; `fft`'s `ifeq ($(ENV_DEFINES),)` special case still works because the global `ENV_DEFINES` stays empty |
+| `apps/Makefile` | `app_prec_defines_template`: every `FP64`/`FP32`/`FP16` token in `def_args_<app>` becomes `-D<TOK>=1` for that app only (target-specific `ENV_DEFINES`) | precision selection |
 | `apps/common/runtime.mk` | `netlist=1` -> `-DNETLIST=1`; `check ?= 1` -> `-DCHECK=$(check)` | `check=0` compiles the result checks out; `NETLIST`/`VCD_DUMP` builds run only the full size |
 | `apps/common/util.h` | `PEAK_FLOP_CYCLE(sew)` = `2 * (64/sew) * NR_LANES`; `PRINT_SWEEP(kernel, sew, size, cycles, perf)` prints one `[SWEEP] kernel=… sew=… lanes=… size=… cycles=… flop_cycle=… util=…` line | parsed by `scripts/perf_eval/parse_log.py` |
 | `apps/common/script/align_sections.sh` | `ALIGNMENT = 8 * NR_LANES` (`main`: `4 *`) | the AXI beat is `64*NrLanes` bits |
-| `apps/common/default_args.mk` | precision tokens and VCD minimum sizes (section 6); new `gemv`, `faxpy` | |
-| `apps/common/util.c` | none | `similarity_check` is absolute: `|a - b| <= threshold` |
+| `apps/common/default_args.mk` | precision tokens and VCD minimum sizes (section 4); `gemv`, `faxpy` | |
 | `.gitignore` | `!apps/log/`, `!apps/log/**` (the `*log` rule would hide the `log` app); `/results/`, `build_perf_*/` | `apps/*/data.S` stays ignored by `apps/.gitignore` |
 
-`ENV_DEFINES` must not be set on the command line for a whole `make -C apps` build: it would disable
-`fft`'s `-DFFT_SAMPLES` special case.
+Do not set `ENV_DEFINES` on the command line for a whole `make -C apps` build: it disables `fft`'s
+`-DFFT_SAMPLES` special case, which relies on the global `ENV_DEFINES` being empty.
 
-## 5. Kernel conventions on this branch
+## 3. Measured kernels
+
+### 3.1 Conventions
 
 Every kernel measured by the backend or by `perf_eval` follows these rules.
 
@@ -81,9 +75,10 @@ Every kernel measured by the backend or by `perf_eval` follows these rules.
    emits only the arrays of the selected precisions. It exits with "Error. Give me …" when a token or a
    size is missing. Data are drawn with `np.random` **without a seed**: every build has new inputs.
 4. **Result check.** `#ifndef CHECK` / `#define CHECK 1` / `#endif`, then `if (CHECK) { … }`;
-   `check=0` (runtime.mk) disables it. Thresholds are absolute: `1e-4` for all floating-point kernels here
-   (`THRESHOLD`, or `THRESHOLD_64b`/`THRESHOLD_32b`). Count all mismatches, print the first
-   `MAX_ERR_PRINT`, and `return` the error count.
+   `check=0` (runtime.mk) disables it. Thresholds are absolute (`similarity_check`: `|a - b| <=
+   threshold`): `1e-4` for all floating-point kernels here (`THRESHOLD`, or
+   `THRESHOLD_64b`/`THRESHOLD_32b`). Count all mismatches, print the first `MAX_ERR_PRINT`, and
+   `return` the error count.
 5. **Size sweep.** Without `NETLIST`/`VCD_DUMP`, the kernel runs a power-of-two sweep from size 4 up to
    the full size (the first point warms the I-cache and is marked `warmup=1` by `perf_eval`); with
    `NETLIST` or `VCD_DUMP` only the full size runs:
@@ -94,10 +89,10 @@ Every kernel measured by the backend or by `perf_eval` follows these rules.
      for (uint64_t avl = 4; avl <= N_f64; avl *= 2) {
    #endif
    ```
-   (The LLM kernels test `VCD_DUMP` only.) The last, full-size run leaves the result that is checked.
+   The last, full-size run leaves the result that is checked.
 6. **Performance print.** `<K>_FLOPS` per element (or the kernel's FLOP formula), `performance` in
    FLOP/cycle, utilization against `PEAK_FLOP_CYCLE(sew)`, then `PRINT_SWEEP("<k>", sew, size, cycles,
-   performance)`. FLOP rule of this setup: every FPnew operation is 1 FLOP, a fused multiply-add 2.
+   performance)`. FLOP rule: every FPnew operation is 1 FLOP, a fused multiply-add 2.
 7. **Power window.** Under `VCD_DUMP`, the kernel opens and closes the VCD window by writing the
    `event_trigger` control register; `ara_tb.sv` watches it and calls `$dumpon`/`$dumpoff` on
    `dut.i_ara_soc.i_system`, and `$finish` when the window closes (the program never reaches `tohost`).
@@ -121,42 +116,56 @@ Every kernel measured by the backend or by `perf_eval` follows these rules.
    without a VCD.
 8. **Alignment.** Data arrays are aligned to `8 * NR_LANES` bytes (one AXI beat).
 
-### 5.1 Kernel table
+### 3.2 Kernels
 
-| Kernel | Precisions | Function called by `main.c` | VCD window | Minimum size for the window |
+| Kernel | Precisions | Implementation called by `main.c` | VCD window | Minimum size for the window |
 |---|---|---|---|---|
-| `faxpy` (new) | FP64, FP32, FP16 | `faxpy_v64b`/`_v32b`/`_v16b` (unrolled) | iterations 5..12 | `avl > 12 * 2 * VLMAX` |
-| `fdotproduct` | FP64, FP32, FP16 | `fdotp_v64b`/`_v32b`/`_v16b` | FP64: iterations 8..23; FP32/FP16: 3..7 | FP64 `avl >= 12800` (VLEN 4096); others `avl > 8 * 3 * VLMAX` |
-| `gemv` (rewritten) | FP64, FP32, FP16 | `gemv_rowwise_*` | columns 16..47 | `N > 48`, `M_core >= VLMAX` |
+| `faxpy` (not on `main`) | FP64, FP32, FP16 | `faxpy_v64b_unrl`/`_v32b_unrl`/`_v16b_unrl` | iterations 5..12 | `avl > 12 * 2 * VLMAX` |
+| `fdotproduct` | FP64, FP32, FP16 | `fdotp_v64b_m8_unrl`/`_v32b_m8_unrl`/`_v16b_m8_unrl`; always reduces, except in `VCD_DUMP` builds | FP64: iterations 8..23; FP32/FP16: 3..7 | FP64 `avl >= 12800` (VLEN 4096); others `avl > 8 * 3 * VLMAX` |
+| `gemv` | FP64, FP32, FP16 | `gemv_v64b_m8`/`_v32b_m8`/`_v16b_m8` (column-major) | columns 16..47 | `N > 48`, `M_core >= VLMAX` |
 | `fmatmul` | FP64, FP32, FP16 | 4x4 (LMUL=4) variant only | n = 4..12 (4 unrolled iterations) | `N > 12` |
-| `fconv2d` | FP64, FP32, FP16; 3x3 and 7x7 | `fconv2d_{3x3,7x7}`, `fconv2d32_*`, `fconv2d16_*` | output-row iterations j = 3..4 (4 rows) | `M >= 20` |
-| `exp` | FP64, FP32 | `exp_1xf64_bmark` / `exp_2xf32_bmark` (hoisted) | FP64 strips 25..32, FP32 strips 13..16 | `len > 32 * VLMAX` / `> 16 * VLMAX` |
-| `log` | FP64, FP32 | `log_1xf64_bmark` / `log_2xf32_bmark` (hoisted) | same as `exp` | same as `exp` |
-| `cos` | FP64, FP32 | `cos_1xf64_bmark` / `cos_2xf32_bmark` (hoisted, fused) | same as `exp` | same as `exp` |
-| `softmax` | FP32 | asm-`exp` version | strip 5 | `innerSize > 5 * VLMAX` |
-| `rmsnorm`, `layernorm` | FP32 | `main`'s kernel | the fifth row, whole | `rows >= 6` |
-| `swiglu`, `geglu` | FP32 | `main`'s kernel (`__exp_2xf32` from `exp.h`) | strips 5..8 of `VLMAX(m1)` | `len >= 9 * VLMAX(m1)` |
+| `fconv2d` | FP64, FP32, FP16; 3x3 and 7x7 | `fconv2d_{3x3,7x7}`, `fconv2d32_*`, `fconv2d16_*`; 3x3 tiles the columns when an input row does not fit one register group | 7x7 only: output-row iterations j = 3..4 (4 rows) | `M >= 20` |
+| `exp` | FP64, FP32 | `exp_1xf64_bmark` / `exp_2xf32_bmark`: hoisted (`kernel/exp_hoist.h`) | FP64 strips 25..32, FP32 strips 13..16 | `len > 32 * VLMAX` / `> 16 * VLMAX` |
+| `log` | FP64, FP32 | `log_1xf64_bmark` / `log_2xf32_bmark`: hoisted (`kernel/log_hoist.h`) | same as `exp` | same as `exp` |
+| `cos` | FP64, FP32 | `cos_1xf64_bmark` / `cos_2xf32_bmark`: hoisted and fused (`kernel/cos_hoist.h`) | same as `exp` | same as `exp` |
+| `softmax` | FP32 | `softmax_vec_asm`: assembly with the hoisted `exp` (`lib/exp_asm.h`); pass 3 scales by one reciprocal per strip | strip 5 | `innerSize > 5 * VLMAX` |
+| `rmsnorm`, `layernorm` | FP32 | `main`'s intrinsic kernel | the fifth row, whole | `rows >= 6` |
+| `swiglu`, `geglu` | FP32 | assembly with the hoisted `exp` (`exp/kernel/exp_hoist.h`) | strips 5..8 of `VLMAX(m1)` | `len >= 9 * VLMAX(m1)` |
 
-The default sizes in `default_args.mk` are CI/check sizes. Sizes tagged `# VCD: <n>` there are the
-minimum for a power window; the backend's `jobs.py` and `perf_eval/jobs.py` set their own sizes.
+- **Hoisted** kernels broadcast their constants into vector registers once, before the strip loop,
+  instead of on every strip. The `*_hoist.h` files hold fixed-register asm macros:
+  `V<K>_CONST_INIT_F64/F32()` broadcasts the constants into `v16..v29`, `V<K>_F64M1/F32M1(VD, VS)` is
+  the hot path; the register contract is at the top of each file and in a comment above each kernel
+  that uses them.
+- **Fused** `cos`: the multiply/add pairs of the Cephes polynomial are `vfmacc`/`vfmadd`/`vfnmsac`.
+- `cos.c`/`exp.c`/`log.c` also keep the intrinsic versions (`*_intr_bmark`); `main.c` does not call
+  them.
+- FP32/FP16 `faxpy`, `fmatmul`, `fconv2d` and the unrolled `fdotproduct` are element-width copies of
+  the FP64 kernels.
+- The swept size is also the row stride for `gemv`, `fconv2d`, `softmax` and `fmatmul`, so smaller sweep
+  points work on a dense prefix of the data.
 
-Kernels not in the table (`imatmul`, `iconv2d`, `fconv3d`, `jacobi2d`, `dropout`, `fft`, `dwt`,
-`dotproduct`, `pathfinder`, `roi_align`, `lavamd`, …) are `main`'s, unchanged, without precision tokens.
+Other apps use these kernels too: `conjugate_gradient` calls `gemv_v64b_m8` (A is symmetric, so the
+column-major kernel gives A*p; the size must be even), and `fmatmul-loop` uses `fmatmul`'s data names
+(`a64`, `b64`, `c64`, `g64`). Apps not listed here (`imatmul`, `iconv2d`, `fconv3d`, `jacobi2d`,
+`dropout`, `fft`, `dwt`, `dotproduct`, `pathfinder`, `roi_align`, `lavamd`, …) are `main`'s, without
+precision tokens.
 
-### 5.2 What the files of a measured kernel contain
+### 3.3 Files of a measured kernel
 
-| File | `main` | this branch |
-|---|---|---|
-| `apps/<k>/main.c` | fixed precisions, one size | rules 2, 4, 5, 6 |
-| `apps/<k>/kernel/<k>.c` | intrinsic kernel | hoisted/asm or element-width variants, VCD window (rule 7) |
-| `apps/<k>/kernel/<k>_hoist.h` (`exp`, `log`, `cos`) | — | fixed-register asm macros: `V<K>_CONST_INIT_F64/F32()` broadcasts the constants into `v16..v29`; `V<K>_F64M1/F32M1(VD, VS)` is the hot path. Register contract at the top of each file |
-| `apps/<k>/script/gen_data.py` | sizes only | rule 3 |
+| File | Content on this branch |
+|---|---|
+| `apps/<k>/main.c` | rules 2, 4, 5, 6 |
+| `apps/<k>/kernel/<k>.c` | the kernels of the table, with the VCD window (rule 7) |
+| `apps/<k>/kernel/<k>_hoist.h` (`exp`, `log`, `cos`) | the hoisted macros |
+| `apps/<k>/script/gen_data.py` | rule 3 |
 
-## 6. `apps/common/default_args.mk`
+## 4. `apps/common/default_args.mk`
 
 | Line | Value |
 |---|---|
 | `def_args_fmatmul` | `"128 128 128 FP64"   # VCD: 128` |
+| `def_args_fmatmul-loop` | `"128 128 128 FP64"` |
 | `def_args_fconv2d` | `"112 112 7 FP64"` (M N F; F is 3 or 7; M, N multiples of 4) |
 | `def_args_gemv` | `"256 256 FP64"   # VCD: 256` |
 | `def_args_faxpy` | `"65536 FP64"   # VCD: 16384` |
@@ -166,39 +175,40 @@ Kernels not in the table (`imatmul`, `iconv2d`, `fconv3d`, `jacobi2d`, `dropout`
 | `def_args_rmsnorm`, `_layernorm` | `"8 1024 FP32"   # rows, hidden size | supports FP32 only` |
 | `def_args_swiglu`, `_geglu` | `"4096 FP32"   # supports FP32 only` |
 
-CI builds every app with these defaults, so each must contain its token and fit the CI's check.
+These are CI/check sizes: CI builds every app with them, so each must contain its token and fit CI's
+check. Sizes tagged `# VCD: <n>` are the minimum for a power window. The backend's `jobs.py` and
+`perf_eval/jobs.py` set their own sizes.
 
-## 7. `scripts/perf_eval/`
+## 5. `scripts/perf_eval/`
 
-The throughput (timing) and verification sweeps, `run_all.sh`, `run_job.sh`, `jobs.py` (job tables
-`_PERF` and `_CHECK`), `parse_log.py`. Results go to `results/perf_eval/` and `results/verification/`,
-HW builds to `hardware/build_perf_<cfg>`. Usage: `perf_eval.md`. Jobs are built with
-`make -C apps bin/<k> config=<cfg> check=<0|1> "def_args_<k>=<args> <prec>"`, i.e. the precision token
-is appended to the job's sizes.
+The throughput (performance) and verification sweeps: `run_all.sh`, `run_job.sh`, `jobs.py` (job
+tables `_PERF` and `_CHECK`), `parse_log.py`. Results go to `results/perf_eval/` and
+`results/verification/`, HW builds to `hardware/build_perf_<cfg>`. Jobs are built with
+`make -C apps bin/<k> config=<cfg> check=<0|1> "def_args_<k>=<sizes> <PREC>"`. Usage: `perf_eval.md`.
 
-## 8. The backend contract
+## 6. The backend contract
 
 The backend clones this branch at a pinned commit (`make ara ARA_COMMIT=…`) and relies on:
 
 - `make -C apps bin/<k> config=<cfg> netlist=1 vcd_dump=1 check=0 "def_args_<k>=<sizes> <PREC>"` builds a
-  power job: full size only, no check, the VCD window of rule 7 (the backend's `run_job.sh` appends the
-  precision to the job's sizes, so **every measured kernel must accept its token**);
+  power job: full size only, no check, the VCD window of rule 7 (**every measured kernel must accept its
+  precision token**);
 - the VCD scope `dut.i_ara_soc.i_system` (`ara_tb.sv`) and the `event_trigger` register;
 - `ara_tb.sv` taking the clock from `TCK`;
 - the FPU hierarchy of `vmfpu`/FPnew (the backend's `count_flops.py` counts FLOPs from its handshakes),
   so a change of FPU unit types or instance names needs a check of `count_flops.py`;
 - the FLOP model of each job in the backend's `jobs.py`, which must match the kernel's instruction
-  stream (used as a cross-check of the counted FLOPs).
+  stream (a cross-check of the counted FLOPs).
 
-Any change to a kernel's instruction stream, window or sizes changes the backend's results; re-run the
-affected power jobs.
+A change to a kernel's instruction stream, window or sizes changes the backend's results: re-run the
+affected power jobs. A change to the hardware needs a new netlist.
 
-## 9. Adding a kernel (or a precision) to this branch
+## 7. Adding a kernel (or a precision)
 
-1. Write the kernel as on `main` (intrinsics are fine); for a fair comparison with NMAra use the same
-   instruction stream as NMAra's kernel (hoisted constants, fused operations).
-2. `main.c`: rules 2, 4, 5, 6 of section 5, copying the structure of `apps/cos/main.c` (two precisions)
-   or `apps/swiglu/main.c` (FP32 only).
+1. Write the kernel; for a fair comparison with NMAra use the same instruction stream as NMAra's kernel
+   (hoisted constants, fused operations).
+2. `main.c`: rules 2, 4, 5, 6 of section 3.1, copying the structure of `apps/cos/main.c` (two
+   precisions) or `apps/swiglu/main.c` (FP32 only).
 3. `gen_data.py`: rule 3, copying `apps/cos/script/gen_data.py` or `apps/swiglu/script/gen_data.py`.
 4. The VCD window (rule 7) in the kernel's steady-state loop, with a comment stating the window and the
    minimum size; check that the default and the backend sizes are above it.
@@ -210,42 +220,48 @@ affected power jobs.
    lanes; a `vcd_dump=1` build opens and closes the window; `scripts/run-clang-format.py` passes
    (CI checks every file under `apps/`).
 
-## 10. Rebasing onto a newer `main`
+## 8. Rebasing onto a newer `main`
 
-Files changed on this branch (any `main` change to them will conflict or need a look):
+Files that differ from `main` (a `main` change to them conflicts or needs a look):
 `apps/Makefile`, `apps/common/{default_args.mk,runtime.mk,util.h,script/align_sections.sh}`,
-`apps/{cos,exp,log,fconv2d,fdotproduct,fmatmul,gemv,softmax}/` (main.c, kernel, gen_data.py),
-`apps/{rmsnorm,layernorm,swiglu,geglu}/{main.c,script/gen_data.py}`,
-`hardware/Makefile`, `hardware/src/ara_soc.sv`, `hardware/tb/{ara_tb.sv,ara_testharness.sv}`, `.gitignore`.
+`apps/{cos,exp,log,fconv2d,fdotproduct,fmatmul,gemv,softmax,swiglu,geglu}/` (main.c, kernel, gen_data.py),
+`apps/{rmsnorm,layernorm}/{main.c,script/gen_data.py}`, `apps/conjugate_gradient/main.c`,
+`apps/fmatmul-loop/main.c`, `hardware/Makefile`, `hardware/include/ara_pkg.sv`, `hardware/src/ara_soc.sv`,
+`hardware/tb/{ara_tb.sv,ara_testharness.sv}`, `.gitignore`.
 Files that exist only here: `apps/faxpy/`, `apps/{cos,exp,log}/kernel/*_hoist.h`,
 `apps/fconv2d/fconv2d{16,32}_{3x3,7x7}.c`, `apps/fmatmul/kernel/fmatmul{16,32}.c`, `apps/gemv/script/`,
 `apps/softmax/lib/exp_asm.h`, `scripts/perf_eval/`, this directory.
 
 Resolution rules:
 
-- **`main.c`, `gen_data.py` of a measured kernel**: keep this branch's structure (section 5) and port
-  `main`'s change into it by hand (e.g. a new threshold or a fixed gold computation). Example: PR #554
-  changed `THRESHOLD 1` to `1e-4` in `cos`/`exp`/`log` `main.c`; this branch already uses
-  `THRESHOLD_64b`/`_32b = 1e-4`, so keep this branch's file.
-- **A `main` change to a kernel's math** (e.g. a fixed polynomial in `exp.h`/`cos.h`/`log.h`): port it to
-  the matching `*_hoist.h` macro too, instruction by instruction, and keep the fused form of `cos`.
+- **`main.c`, `gen_data.py` of a measured kernel**: keep this branch's structure (section 3.1) and port
+  `main`'s change into it by hand (e.g. a new threshold or a fixed gold computation).
+- **A `main` change to a kernel's math** (e.g. a fixed polynomial in `exp.h`/`cos.h`/`log.h`): port it
+  to the matching `*_hoist.h` macro (and `softmax/lib/exp_asm.h` for `exp`) too, instruction by
+  instruction, and keep the fused form of `cos`.
 - **`default_args.mk`**: keep this branch's lines (tokens, `# VCD:` tags); add `main`'s new apps with a
   token if they are measured kernels.
-- **`hardware/`**: take `main`, then re-apply the `64*NrLanes` widths, the `TCK` clock and the
-  `questa_version` line. Check that `i_system_cut` still matches the `axi` version in `Bender.lock`.
+- **`hardware/`**: take `main`, then re-apply the `64*NrLanes` widths, the `TCK` clock, `LatFCompEW32`
+  and the `questa_version` line. Check that `i_system_cut` still matches the `axi` version in
+  `Bender.lock`.
 - **`vmfpu.sv` and the FPU**: take `main`; tell the backend (FLOP counting and power results may change).
-- **New `main` kernels used by the LLM kernels** (`exp.h`'s `__exp_2xf32`): take `main`.
-- After the rebase: `git diff main` must show only the changes listed in sections 3-8; build every app
-  with its defaults; run the `perf_eval` verification sweep (`--check`); clang-format.
+- After the rebase: `git diff main` must show only the differences listed in sections 1-6; build every
+  app with its defaults; run the `perf_eval` verification sweep (`--check`); clang-format.
 
-## 11. Known issues
+## 9. Relation to the paper's results
 
-- **Formatting.** Files taken from the paper branch fail CI's `check-clang-format`; they need
-  `clang-format -i` (whitespace only) before CI passes.
+- **Throughput.** The `perf_eval` performance sweep of this branch (8 lanes) gives the paper's Ara2
+  cycle counts at full size (FP64 and FP16 identical, FP32 within 0.03 %). At mid sizes FP32 cycles
+  differ by up to about 3 % (more at the smallest sizes), because `main`'s `vmfpu.sv` (latency-stall
+  logic) is newer than the paper's.
+- **Netlist.** The paper's Ara2 netlist was synthesized from the record branch `hp/ara-be-64` (commit
+  `4ca9cd14`, kept unchanged): older `vmfpu.sv` and `LatFCompEW32 = 4`. Its throughput sweeps used
+  `LatFCompEW32 = 5`. A netlist of this branch differs slightly from the paper's.
+
+## 10. Known issues
+
 - **`dwt`, `pathfinder`** `#define CHECK` without `#ifndef`: a "macro redefined" warning with
   `-DCHECK=$(check)`; harmless (warnings are not errors).
-- **Throughput vs the paper.** `main`'s latency-stall change in `vmfpu.sv` and the 1 ns default clock
-  (the paper's runs used another default; cycles should not depend on it) are not in the paper's Ara2
-  runs; compare cycles before relying on them.
-- **FP32 FMA latency** (`LatFCompEW32 = 4`): FP32 FMA chains lose VRF bank arbitration; not fixed, see
-  `fpu_latency.md`.
+- **`conjugate_gradient`** hangs before "Start CGM" in bare-metal simulation, as on `main`.
+- **`fmatmul-loop`** needs `argv` (run-time sizes); it does not run in the bare-metal simulation, as on
+  `main`.

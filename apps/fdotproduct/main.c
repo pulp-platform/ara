@@ -95,7 +95,7 @@ int main() {
 
   // The first point (4) warms the I-cache
 #if FP64
-#ifndef NETLIST
+#if !(defined(NETLIST) || defined(VCD_DUMP))
   for (uint64_t avl = 4; avl <= vsize; avl *= 2) {
 #else
   for (uint64_t avl = vsize; avl <= vsize; avl *= 2) {
@@ -151,7 +151,7 @@ int main() {
 #endif // FP64
 
 #if FP32
-#ifndef NETLIST
+#if !(defined(NETLIST) || defined(VCD_DUMP))
   for (uint64_t avl = 4; avl <= vsize; avl *= 2) {
 #else
   for (uint64_t avl = vsize; avl <= vsize; avl *= 2) {
@@ -200,7 +200,7 @@ int main() {
 #endif // FP32
 
 #if FP16
-#ifndef NETLIST
+#if !(defined(NETLIST) || defined(VCD_DUMP))
   for (uint64_t avl = 4; avl <= vsize; avl *= 2) {
 #else
   for (uint64_t avl = vsize; avl <= vsize; avl *= 2) {

@@ -67,8 +67,8 @@ int main() {
   int error = 0;
 
   // Sweep the size; the last, full-size run leaves the result to check
-#ifdef VCD_DUMP
-  // Measure only the full size
+#if defined(NETLIST) || defined(VCD_DUMP)
+  // Full size only for netlist and VCD runs
   for (uint64_t avl = N; avl <= N; avl *= 2) {
 #else
   for (uint64_t avl = 4; avl <= N; avl *= 2) {
