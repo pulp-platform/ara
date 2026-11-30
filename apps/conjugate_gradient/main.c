@@ -81,7 +81,8 @@ double CG_iteration_gemv(double *A, double *x, double *b, double *r, double *p,
   Calculate step length alpha
   */
   double rk_norm = fdotp_v64b(r, r, size);
-  gemv_rowwise(size, size, A, p, Ap);
+  // A is symmetric, so the column-major kernel gives A*p (size must be even)
+  gemv_v64b_m8(A, p, Ap, size, size, size);
   double pAp = fdotp_v64b(p, Ap, size);
   double alpha = rk_norm / pAp;
 
@@ -175,7 +176,7 @@ int main() {
   if (USE_SPMV) {
     spmv_csr_idx32(size, A_PROW, A_IDX, A_DATA, x, Ax);
   } else {
-    gemv_rowwise(size, size, A, x, Ax);
+    gemv_v64b_m8(A, x, Ax, size, size, size);
   }
   daxpy(Ax, -1.0, b, r, size);
   daxpy(Ax, -1.0, b, p, size);

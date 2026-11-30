@@ -38,11 +38,11 @@ extern uint64_t M;
 extern uint64_t N;
 extern uint64_t P;
 
-extern double a[] __attribute__((aligned(32 * NR_LANES), section(".l2")));
-extern double b[] __attribute__((aligned(32 * NR_LANES), section(".l2")));
-extern double c[] __attribute__((aligned(32 * NR_LANES), section(".l2")));
+extern double a64[] __attribute__((aligned(32 * NR_LANES), section(".l2")));
+extern double b64[] __attribute__((aligned(32 * NR_LANES), section(".l2")));
+extern double c64[] __attribute__((aligned(32 * NR_LANES), section(".l2")));
 // Gold results
-extern double g[] __attribute__((aligned(32 * NR_LANES), section(".l2")));
+extern double g64[] __attribute__((aligned(32 * NR_LANES), section(".l2")));
 
 #define THRESHOLD 0.001
 
@@ -116,12 +116,12 @@ int main(int argc, char **argv) {
 
   // Warm-up
   for (int i = 0; i < warm_iter; ++i) {
-    fmatmul(c, a, b, sizeM, sizeK, sizeN);
+    fmatmul(c64, a64, b64, sizeM, sizeK, sizeN);
   }
 
   // Run kernel
   start_timer();
-  fmatmul(c, a, b, sizeM, sizeK, sizeN);
+  fmatmul(c64, a64, b64, sizeM, sizeK, sizeN);
   stop_timer();
 
   // Metrics
@@ -136,10 +136,10 @@ int main(int argc, char **argv) {
   // Verify the result only for s == M (to keep it simple)
   if (check) {
     printf("Verifying result...\n");
-    int error = verify_matrix(c, g, sizeM, sizeN, THRESHOLD);
+    int error = verify_matrix(c64, g64, sizeM, sizeN, THRESHOLD);
     if (error != 0) {
       printf("Error code %d\n", error);
-      printf("c[%d]=%d\n", error, c[error]);
+      printf("c[%d]=%d\n", error, c64[error]);
       return error;
     } else {
       printf("Passed.\n");

@@ -95,7 +95,7 @@ int main() {
   printf("\n");
 
 #if FP64
-#ifndef NETLIST
+#if !(defined(NETLIST) || defined(VCD_DUMP))
   // Sweep the width, also the row stride; the first point warms the I-cache
   for (uint64_t s = 4; s <= M_COL; s *= 2) {
 #else
@@ -138,7 +138,7 @@ int main() {
 #endif // FP64
 
 #if FP32
-#ifndef NETLIST
+#if !(defined(NETLIST) || defined(VCD_DUMP))
   // Sweep the width, also the row stride; the first point warms the I-cache
   for (uint64_t s = 4; s <= M_COL; s *= 2) {
 #else
@@ -181,7 +181,7 @@ int main() {
 #endif // FP32
 
 #if FP16
-#ifndef NETLIST
+#if !(defined(NETLIST) || defined(VCD_DUMP))
   // Sweep the width, also the row stride; the first point warms the I-cache
   for (uint64_t s = 4; s <= M_COL; s *= 2) {
 #else

@@ -123,18 +123,7 @@ Utilization is against `PEAK_FLOP_CYCLE(sew) = 2 * (64/sew) * NR_LANES`
 
 ## Kernels
 
-Ara's RVV kernels, with these additions:
-
-- FP32/FP16 versions of faxpy, fmatmul and fconv2d (and of the unrolled
-  fdotproduct/faxpy kernels) are element-width copies of the FP64 kernels.
-- fmatmul always uses its 4x4 (LMUL=4) variant.
-- softmax pass 3 scales by one reciprocal per strip.
-- fconv2d 3x3 tiles the columns when an input row does not fit one register
-  group, as fconv2d 7x7 already does.
-- fdotproduct always reduces, except in `VCD_DUMP` builds (power measurement).
-
-The swept size is also the row stride for gemv, fconv2d, softmax and fmatmul,
-so smaller sweep points work on a dense prefix of the data.
+The kernels, their precisions and their VCD windows: `README.md`, section 3.
 
 ## Change sizes
 

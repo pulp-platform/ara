@@ -21,19 +21,21 @@
 
 #include <stdint.h>
 
-#include "riscv_vector.h"
-
-#include "../../exp/kernel/exp.h"
+#include "../../exp/kernel/exp_hoist.h"
 #include "swiglu.h"
 
 // VCD window trigger
 extern int64_t event_trigger;
 
+// Registers: v1 g, v2 u, v3 -g, v11 exp(-g), v12 result. VEXP_F32M1 uses
+// v0, v4-v10 and the constants in v16-v29 (v27 = 1.0).
 void swiglu_vec(const float *g, const float *u, float *o, size_t len) {
 #ifdef VCD_DUMP
   unsigned int strip = 0;
 #endif
   size_t avl = len;
+  asm volatile("vsetvli t0, zero, e32, m1, ta, ma" ::: "t0");
+  VEXP_CONST_INIT_F32();
   while (avl > 0) {
 #ifdef VCD_DUMP
     // VCD window: strips 5..8 of VLMAX(m1) (needs len >= 9 * VLMAX(m1))
@@ -43,16 +45,16 @@ void swiglu_vec(const float *g, const float *u, float *o, size_t len) {
     if (strip == 9)
       *(volatile int64_t *)&event_trigger = -1;
 #endif
-    size_t vl = __riscv_vsetvl_e32m1(avl);
-    vfloat32m1_t g_v = __riscv_vle32_v_f32m1(g, vl);
-    vfloat32m1_t u_v = __riscv_vle32_v_f32m1(u, vl);
-    // 1 + exp(-g)
-    vfloat32m1_t den_v = __exp_2xf32(__riscv_vfneg_v_f32m1(g_v, vl), vl);
-    den_v = __riscv_vfadd_vf_f32m1(den_v, 1.0f, vl);
-    // g * u / (1 + exp(-g))
-    vfloat32m1_t o_v = __riscv_vfmul_vv_f32m1(g_v, u_v, vl);
-    o_v = __riscv_vfdiv_vv_f32m1(o_v, den_v, vl);
-    __riscv_vse32_v_f32m1(o, o_v, vl);
+    size_t vl;
+    asm volatile("vsetvli %0, %1, e32, m1, ta, ma" : "=r"(vl) : "r"(avl));
+    asm volatile("vle32.v v1, (%0)" ::"r"(g));
+    asm volatile("vle32.v v2, (%0)" ::"r"(u));
+    asm volatile("vfneg.v v3, v1");
+    VEXP_F32M1(v11, v3);
+    asm volatile("vfadd.vv v11, v11, v27");
+    asm volatile("vfmul.vv v12, v1, v2");
+    asm volatile("vfdiv.vv v12, v12, v11");
+    asm volatile("vse32.v v12, (%0)" ::"r"(o) : "memory");
     g += vl;
     u += vl;
     o += vl;

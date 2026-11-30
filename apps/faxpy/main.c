@@ -99,7 +99,7 @@ int main() {
   uint64_t runtime_v;
 
 #if FP64
-#if CHECK || defined(NETLIST)
+#if CHECK || defined(NETLIST) || defined(VCD_DUMP)
   // Single point (y is updated in place, so a sweep breaks the check)
   for (uint64_t avl = vsize; avl >= vsize; avl /= 2) {
 #else
@@ -138,7 +138,7 @@ int main() {
 #endif // FP64
 
 #if FP32
-#if CHECK || defined(NETLIST)
+#if CHECK || defined(NETLIST) || defined(VCD_DUMP)
   // Single point (y is updated in place, so a sweep breaks the check)
   for (uint64_t avl = vsize; avl >= vsize; avl /= 2) {
 #else
@@ -177,7 +177,7 @@ int main() {
 #endif // FP32
 
 #if FP16
-#if CHECK || defined(NETLIST)
+#if CHECK || defined(NETLIST) || defined(VCD_DUMP)
   // Single point (y is updated in place, so a sweep breaks the check)
   for (uint64_t avl = vsize; avl >= vsize; avl /= 2) {
 #else

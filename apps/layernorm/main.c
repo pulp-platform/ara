@@ -71,8 +71,8 @@ int main() {
   uint64_t vlmax = __riscv_vsetvlmax_e32m8();
 
   // Sweep the size; the last, full-size run leaves the result to check
-#ifdef VCD_DUMP
-  // Measure only the full size
+#if defined(NETLIST) || defined(VCD_DUMP)
+  // Full size only for netlist and VCD runs
   for (uint64_t d = D; d <= D; d *= 2) {
 #else
   for (uint64_t d = 4; d <= D; d *= 2) {

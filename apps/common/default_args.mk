@@ -10,7 +10,7 @@
 def_args_imatmul     ?= "128 128 128"
 def_args_fmatmul     ?= "128 128 128 FP64"   # VCD: 128
 def_args_dtype-matmul?= "float64 128 128 128"
-def_args_fmatmul-loop?= "128 128 128"
+def_args_fmatmul-loop?= "128 128 128 FP64"
 # Matrix size, filter size
 def_args_iconv2d     ?= "112 7"
 def_args_fconv2d     ?= "112 112 7 FP64"	# M N F (F: 3 or 7; M, N: multiples of 4)

@@ -87,7 +87,7 @@ package ara_pkg;
 
   // FPU latencies.
   localparam int unsigned LatFCompEW64    = 'd5;
-  localparam int unsigned LatFCompEW32    = 'd4;
+  localparam int unsigned LatFCompEW32    = 'd5;
   localparam int unsigned LatFCompEW16    = 'd3;
   localparam int unsigned LatFCompEW8     = 'd2;
   localparam int unsigned LatFCompEW16Alt = 'd3;
