@@ -786,8 +786,14 @@ module valu import ara_pkg::*; import rvv_pkg::*; import cf_math_pkg::idx_width;
       if (is_reduction(vinsn_commit.op)) alu_red_complete_d = 1'b1;
 
       // Initialize counters and alu state if needed by the next instruction
-      // After a reduction, the next instructions starts after the reduction commits
-      if (is_reduction(vinsn_queue_q.vinsn[vinsn_queue_d.issue_pnt].op) && (vinsn_queue_d.issue_cnt != '0)) begin
+      // After a reduction, the next instructions starts after the reduction commits.
+      // Start the reduction only if no other instruction is waiting to commit, as
+      // the accept path below also requires: in INTRA_LANE_REDUCTION the result
+      // queue is not written back, so an older instruction that has issued but not
+      // yet committed would never commit, and the reduction would wait for its
+      // result forever (pulp-platform/ara#551). Its own commit retriggers this check.
+      if (is_reduction(vinsn_queue_q.vinsn[vinsn_queue_d.issue_pnt].op) && (vinsn_queue_d.issue_cnt != '0) &&
+          (vinsn_queue_d.commit_pnt == vinsn_queue_d.issue_pnt)) begin
         // Initialize reduction-related sequential elements
         first_op_d              = 1'b1;
         reduction_rx_cnt_d      = reduction_rx_cnt_init(NrLanes, lane_id_i);
