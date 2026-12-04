@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
  - Fix fft, exp, softmax, roi_align performance
  - Fix printf bug (missing characters) - UART and CTRL memory regions are now idempotent
  - Start int reductions only if ALU result queue is empty
+ - Start int reductions on the commit path only if no older instruction waits to commit (#551)
  - Fix `acc_dispatcher` CVA6 bug for instructions with side effects
  - Fix NaN/subnormal floating-point handling in opqueues
  - Stall vfdiv/vfsqrt instructions following/preceding other fp instructions
