@@ -149,16 +149,16 @@ void imatmul_vec_4x4(int64_t *c, const int64_t *a, const int64_t *b,
 
   // Last iteration: store results
   asm volatile("vmacc.vx v0, %0, v20" ::"r"(t0));
-  asm volatile("vse64.v v0, (%0);" ::"r"(c));
+  asm volatile("vse64.v v0, (%0);" ::"r"(c) : "memory");
   c += P;
   asm volatile("vmacc.vx v4, %0, v20" ::"r"(t1));
-  asm volatile("vse64.v v4, (%0);" ::"r"(c));
+  asm volatile("vse64.v v4, (%0);" ::"r"(c) : "memory");
   c += P;
   asm volatile("vmacc.vx v8, %0, v20" ::"r"(t2));
-  asm volatile("vse64.v v8, (%0);" ::"r"(c));
+  asm volatile("vse64.v v8, (%0);" ::"r"(c) : "memory");
   c += P;
   asm volatile("vmacc.vx v12, %0, v20" ::"r"(t3));
-  asm volatile("vse64.v v12, (%0);" ::"r"(c));
+  asm volatile("vse64.v v12, (%0);" ::"r"(c) : "memory");
 }
 
 // ---------------
@@ -299,26 +299,26 @@ void imatmul_vec_8x8(int64_t *c, const int64_t *a, const int64_t *b,
 
   // Last iteration: store results
   asm volatile("vmacc.vx v0, %0, v20" ::"r"(t0));
-  asm volatile("vse64.v v0, (%0);" ::"r"(c));
+  asm volatile("vse64.v v0, (%0);" ::"r"(c) : "memory");
   c += P;
   asm volatile("vmacc.vx v2, %0, v20" ::"r"(t1));
-  asm volatile("vse64.v v2, (%0);" ::"r"(c));
+  asm volatile("vse64.v v2, (%0);" ::"r"(c) : "memory");
   c += P;
   asm volatile("vmacc.vx v4, %0, v20" ::"r"(t2));
-  asm volatile("vse64.v v4, (%0);" ::"r"(c));
+  asm volatile("vse64.v v4, (%0);" ::"r"(c) : "memory");
   c += P;
   asm volatile("vmacc.vx v6, %0, v20" ::"r"(t3));
-  asm volatile("vse64.v v6, (%0);" ::"r"(c));
+  asm volatile("vse64.v v6, (%0);" ::"r"(c) : "memory");
   c += P;
   asm volatile("vmacc.vx v8, %0, v20" ::"r"(t4));
-  asm volatile("vse64.v v8, (%0);" ::"r"(c));
+  asm volatile("vse64.v v8, (%0);" ::"r"(c) : "memory");
   c += P;
   asm volatile("vmacc.vx v10, %0, v20" ::"r"(t5));
-  asm volatile("vse64.v v10, (%0);" ::"r"(c));
+  asm volatile("vse64.v v10, (%0);" ::"r"(c) : "memory");
   c += P;
   asm volatile("vmacc.vx v12, %0, v20" ::"r"(t6));
-  asm volatile("vse64.v v12, (%0);" ::"r"(c));
+  asm volatile("vse64.v v12, (%0);" ::"r"(c) : "memory");
   c += P;
   asm volatile("vmacc.vx v14, %0, v20" ::"r"(t7));
-  asm volatile("vse64.v v14, (%0);" ::"r"(c));
+  asm volatile("vse64.v v14, (%0);" ::"r"(c) : "memory");
 }
