@@ -57,9 +57,12 @@ void run_vector(int *wall, int *result_v, uint32_t cols, uint32_t rows,
   int aux, aux2;
   int *dst;
 
+  if (cols == 0 || rows == 0 || num_runs == 0)
+    return;
+
   for (uint32_t j = 0; j < num_runs; j++) {
     for (uint32_t n = 0; n < cols; n += gvl) {
-      gvl = __riscv_vsetvl_e32m1(cols);
+      gvl = __riscv_vsetvl_e32m1(cols - n);
       temp = __riscv_vle32_v_i32m1(&wall[n], gvl);
       __riscv_vse32_v_i32m1(&result_v[n], temp, gvl);
     }
@@ -111,7 +114,14 @@ void run_vector_short_m4(int *wall, int *result_v, uint32_t cols, uint32_t rows,
   aux = neutral_value;
   aux2 = neutral_value;
 
+  if (cols == 0 || rows == 0 || num_runs == 0)
+    return;
+
   asm volatile("vsetvli %0, %1, e32, m4, ta, ma" : "=r"(gvl) : "r"(cols));
+  if (cols > gvl) {
+    run_vector(wall, result_v, cols, rows, num_runs);
+    return;
+  }
 
   for (uint32_t j = 0; j < num_runs; j++) {
 
@@ -169,12 +179,17 @@ void run_vector_short_m4(int *wall, int *result_v, uint32_t cols, uint32_t rows,
           asm volatile("vadd.vv v16, v16, v28"); // xNextNextrow
         }
       }
-      if (t - 2 >= rows - 1)
-        asm volatile("vse32.v v0, (%0)" ::"r"(result_v)); // xNextNextrow
-      else if (t - 1 < rows - 1)
-        asm volatile("vse32.v v16, (%0)" ::"r"(result_v)); // xNextNextrow
-      else
-        asm volatile("vse32.v v4, (%0)" ::"r"(result_v)); // xNextNextrow
+    }
+    switch ((rows - 1) % 3) {
+    case 0:
+      asm volatile("vse32.v v16, (%0)" ::"r"(result_v));
+      break;
+    case 1:
+      asm volatile("vse32.v v0, (%0)" ::"r"(result_v));
+      break;
+    default:
+      asm volatile("vse32.v v4, (%0)" ::"r"(result_v));
+      break;
     }
   }
 }
