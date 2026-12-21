@@ -164,7 +164,7 @@ int test_case;
 // Don't use this to set VL == 0 since the compiler puts rs1 == x0
 #define VSET(VLEN,VTYPE,LMUL)                                                          \
   do {                                                                                 \
-  asm volatile ("vsetvli t0, %[A]," #VTYPE "," #LMUL ", ta, ma \n" :: [A] "r" (VLEN)); \
+  asm volatile ("vsetvli t0, %[A]," #VTYPE "," #LMUL ", ta, ma \n" :: [A] "r" (VLEN) : "t0"); \
   } while(0)
 
 // Macros to set vector length equal to zero
@@ -178,7 +178,7 @@ int test_case;
 #define VSETMAX(VTYPE,LMUL)                                                            \
   do {                                                                                 \
   int64_t scalar = -1;                                                                 \
-  asm volatile ("vsetvli t1, %[A]," #VTYPE "," #LMUL", ta, ma \n":: [A] "r" (scalar)); \
+  asm volatile ("vsetvli t1, %[A]," #VTYPE "," #LMUL", ta, ma \n":: [A] "r" (scalar) : "t1"); \
   } while(0)
 
 // Macro to load a vector register with data from the stack
