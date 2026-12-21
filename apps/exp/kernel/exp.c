@@ -183,13 +183,13 @@ void exp_1xf64_asm_bmark(double *exponents, double *results, size_t len) {
 
     asm("vfcvt.x.f.v  v18, v13" ::: "v18");
     asm("vmv.v.x v19, %0" ::"r"(1023) : "v19");
-    asm("vadd.vv v18, v18, v19" ::: "v8");
+    asm("vadd.vv v18, v18, v19" ::: "v18");
     asm("vmv.v.x v19, %0" ::"r"(52) : "v19");
     asm("vsll.vv v18, v18, v19" ::: "v18");
     asm("vfmul.vv v5, v5, v18" ::: "v5");
 
     // Store
-    asm("vse64.v v5, (%0)" ::"r"(results));
+    asm volatile("vse64.v v5, (%0)" ::"r"(results) : "memory");
 
     // Bump pointers
     results += vl;
