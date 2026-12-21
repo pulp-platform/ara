@@ -65,7 +65,7 @@ void store_slice_results(double *dest, const unsigned long int slice_height) {
   asm volatile("vfmv.f.s %0, v24" : "=f"(tmp));
   asm volatile("vfslide1down.vf  v16, v24, %0" ::"f"(tmp));
   // store
-  asm volatile("vse64.v v16, (%0);" ::"r"(dest));
+  asm volatile("vse64.v v16, (%0);" ::"r"(dest) : "memory");
 }
 
 void gemv_rowwise_small_than_slice(const unsigned long int m_row,
