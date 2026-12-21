@@ -36,8 +36,7 @@ int64_t get_timer() { return timer; }
 #ifndef _ENABLE_RVV_
 #define _ENABLE_RVV_
 inline void enable_rvv() {
-  asm volatile ("li t0, %0" :: "i"(MSTATUS_VS));
-  asm volatile ("csrs mstatus, t0" );
+  asm volatile ("li t0, %0\n\tcsrs mstatus, t0" :: "i"(MSTATUS_VS) : "t0");
 }
 #endif
 
