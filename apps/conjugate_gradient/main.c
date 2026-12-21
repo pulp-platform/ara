@@ -60,7 +60,7 @@ void daxpy(double *x, double a, double *y, double *dest, uint64_t len) {
     asm volatile("vle64.v v0, (%0);" ::"r"(x));
     asm volatile("vle64.v v4, (%0);" ::"r"(y));
     asm volatile("vfmacc.vf v4, %0, v0" ::"f"(a));
-    asm volatile("vse64.v v4, (%0);" ::"r"(dest));
+    asm volatile("vse64.v v4, (%0);" ::"r"(dest) : "memory");
     x = x + MAX_AVL;
     y = y + MAX_AVL;
     dest = dest + MAX_AVL;
@@ -71,7 +71,7 @@ void daxpy(double *x, double a, double *y, double *dest, uint64_t len) {
     asm volatile("vle64.v v0, (%0);" ::"r"(x));
     asm volatile("vle64.v v4, (%0);" ::"r"(y));
     asm volatile("vfmacc.vf v4, %0, v0" ::"f"(a));
-    asm volatile("vse64.v v4, (%0);" ::"r"(dest));
+    asm volatile("vse64.v v4, (%0);" ::"r"(dest) : "memory");
   }
 }
 

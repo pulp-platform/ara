@@ -82,7 +82,7 @@ void dropout_vec(const unsigned int n, const float *i, const float scale,
     asm volatile("vle32.v v8, (%[i])" ::[i] "r"(i));
     // Calculate output vector
     asm volatile("vfmul.vf v24, v8, %[scale], v0.t" ::[scale] "f"(scale));
-    asm volatile("vse32.v v24, (%[o])" ::[o] "r"(o));
+    asm volatile("vse32.v v24, (%[o])" ::[o] "r"(o) : "memory");
     // Bump pointers
     i += vl;
     sel_ptr += vl >> 3;
