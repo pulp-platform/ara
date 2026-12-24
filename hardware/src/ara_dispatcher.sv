@@ -183,6 +183,10 @@ module ara_dispatcher import ara_pkg::*; import rvv_pkg::*; #(
   // Helpers to handle reshuffling with LMUL > 1
   logic [2:0] rs_lmul_cnt_d, rs_lmul_cnt_q;
   logic [2:0] rs_lmul_cnt_limit_d, rs_lmul_cnt_limit_q;
+  // Number of registers (minus one) of the vd/vs1 groups and of the vs2 group of the
+  // instruction that triggered the reshuffle. They differ for narrowing instructions.
+  logic [2:0] rs_lmul_cnt_limit_vd_d, rs_lmul_cnt_limit_vd_q;
+  logic [2:0] rs_lmul_cnt_limit_vs2_d, rs_lmul_cnt_limit_vs2_q;
   logic rs_mask_request_d, rs_mask_request_q;
   // Save vreg to be reshuffled before reshuffling
   logic [4:0] vs_buffer_d, vs_buffer_q;
@@ -206,6 +210,8 @@ module ara_dispatcher import ara_pkg::*; import rvv_pkg::*; #(
       reshuffle_req_q      <= '0;
       rs_lmul_cnt_q        <= '0;
       rs_lmul_cnt_limit_q  <= '0;
+      rs_lmul_cnt_limit_vd_q  <= '0;
+      rs_lmul_cnt_limit_vs2_q <= '0;
       rs_mask_request_q    <= 1'b0;
       reshuffle_eew_vs1_q  <= rvv_pkg::EW8;
       reshuffle_eew_vs2_q  <= rvv_pkg::EW8;
@@ -222,6 +228,8 @@ module ara_dispatcher import ara_pkg::*; import rvv_pkg::*; #(
       reshuffle_req_q      <= reshuffle_req_d;
       rs_lmul_cnt_q        <= rs_lmul_cnt_d;
       rs_lmul_cnt_limit_q  <= rs_lmul_cnt_limit_d;
+      rs_lmul_cnt_limit_vd_q  <= rs_lmul_cnt_limit_vd_d;
+      rs_lmul_cnt_limit_vs2_q <= rs_lmul_cnt_limit_vs2_d;
       rs_mask_request_q    <= rs_mask_request_d;
       reshuffle_eew_vs1_q  <= reshuffle_eew_vs1_d;
       reshuffle_eew_vs2_q  <= reshuffle_eew_vs2_d;
@@ -395,6 +403,9 @@ module ara_dispatcher import ara_pkg::*; import rvv_pkg::*; #(
     rs_lmul_cnt_limit_d = '0;
     rs_mask_request_d   = 1'b0;
 
+    rs_lmul_cnt_limit_vd_d  = rs_lmul_cnt_limit_vd_q;
+    rs_lmul_cnt_limit_vs2_d = rs_lmul_cnt_limit_vs2_q;
+
     illegal_insn = 1'b0;
     illegal_insn_load  = 1'b0;
     illegal_insn_store = 1'b0;
@@ -543,14 +554,16 @@ module ara_dispatcher import ara_pkg::*; import rvv_pkg::*; #(
             // If we are here, vd has been already reshuffled.
             unique casez (reshuffle_req_d)
               3'b?10: begin
-                eew_old_buffer_d = eew_q[insn.vmem_type.rs2];
-                eew_new_buffer_d = reshuffle_eew_vs2_q;
-                vs_buffer_d      = insn.varith_type.rs2;
+                eew_old_buffer_d    = eew_q[insn.vmem_type.rs2];
+                eew_new_buffer_d    = reshuffle_eew_vs2_q;
+                vs_buffer_d         = insn.varith_type.rs2;
+                rs_lmul_cnt_limit_d = rs_lmul_cnt_limit_vs2_q;
               end
               3'b100: begin
-                eew_old_buffer_d = eew_q[insn.vmem_type.rs1];
-                eew_new_buffer_d = reshuffle_eew_vs1_q;
-                vs_buffer_d      = insn.varith_type.rs1;
+                eew_old_buffer_d    = eew_q[insn.vmem_type.rs1];
+                eew_new_buffer_d    = reshuffle_eew_vs1_q;
+                vs_buffer_d         = insn.varith_type.rs1;
+                rs_lmul_cnt_limit_d = rs_lmul_cnt_limit_vd_q;
               end
               default:;
             endcase
@@ -566,7 +579,10 @@ module ara_dispatcher import ara_pkg::*; import rvv_pkg::*; #(
               // we just wait until the reshuffle is over.
               // The best optimization would be injecting contiguous reshuffles with X > 1 and
               // an extended vl. If we injected only one reshuffle, we can skip the wait idle.
-              if (csr_vtype_q.vlmul != LMUL_1) state_d = WAIT_IDLE;
+              // The same holds if one of the walked register groups had more than one register
+              // (e.g., the 2*LMUL source of a narrowing instruction with LMUL_1).
+              if (csr_vtype_q.vlmul != LMUL_1 || rs_lmul_cnt_limit_vd_q != '0 ||
+                  rs_lmul_cnt_limit_vs2_q != '0) state_d = WAIT_IDLE;
               else state_d = NORMAL_OPERATION;
             end
           // The register is not completely reshuffled (LMUL > 1)
@@ -3679,13 +3695,27 @@ module ara_dispatcher import ara_pkg::*; import rvv_pkg::*; #(
         acc_resp_o.resp_valid = 1'b0;
         ara_req_valid  = 1'b0;
 
-        // Initialize the reshuffle counter limit to handle LMUL > 1
+        // Initialize the reshuffle counter limits to handle LMUL > 1
         unique case (ara_req.emul)
-          LMUL_2:  rs_lmul_cnt_limit_d = 1;
-          LMUL_4:  rs_lmul_cnt_limit_d = 3;
-          LMUL_8:  rs_lmul_cnt_limit_d = 7;
-          default: rs_lmul_cnt_limit_d = 0;
+          LMUL_2:  rs_lmul_cnt_limit_vd_d = 1;
+          LMUL_4:  rs_lmul_cnt_limit_vd_d = 3;
+          LMUL_8:  rs_lmul_cnt_limit_vd_d = 7;
+          default: rs_lmul_cnt_limit_vd_d = 0;
         endcase
+        // The vs2 group of a narrowing instruction (EEW_vs2 = 2*SEW) spans 2*LMUL registers.
+        // Walk all of them, otherwise its upper half is read with a stale byte layout.
+        unique case ((ara_req.op inside {VNCLIP, VNCLIPU, VNSRL, VNSRA, [VFCVTXUF:VFCVTFF]} &&
+                      ara_req.eew_vs2 == csr_vtype_q.vsew.next() &&
+                      ara_req.vtype.vsew == csr_vtype_q.vsew) ? next_lmul(ara_req.emul)
+                                                              : ara_req.emul)
+          LMUL_2:  rs_lmul_cnt_limit_vs2_d = 1;
+          LMUL_4:  rs_lmul_cnt_limit_vs2_d = 3;
+          LMUL_8:  rs_lmul_cnt_limit_vs2_d = 7;
+          default: rs_lmul_cnt_limit_vs2_d = 0;
+        endcase
+        // The first register group to be reshuffled is vd, then vs2, then vs1
+        rs_lmul_cnt_limit_d = (reshuffle_req_d ==? 3'b?10) ? rs_lmul_cnt_limit_vs2_d
+                                                           : rs_lmul_cnt_limit_vd_d;
 
         // Save info for next reshuffles
         reshuffle_eew_vs1_d = ara_req.eew_vs1;
