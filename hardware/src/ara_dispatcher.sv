@@ -3614,6 +3614,14 @@ module ara_dispatcher import ara_pkg::*; import rvv_pkg::*; #(
       if (ara_req_valid && (ara_req.op inside {VFREC7, VFRSQRT7}) && (FPExtSupport == FPExtSupportDisable))
         illegal_insn = 1'b1;
 
+      // CVA6 has already counted every vector load/store that reaches this point as a
+      // dispatched accelerator memory operation, and waits for its load/store_complete.
+      // Complete it also when the instruction is illegal for a reason that is not specific
+      // to memory operations (e.g., reserved width encoding, illegal segment configuration).
+      // Otherwise, CVA6 stalls all the following scalar memory operations forever.
+      if (illegal_insn && is_vload ) illegal_insn_load  = 1'b1;
+      if (illegal_insn && is_vstore) illegal_insn_store = 1'b1;
+
       // Raise an illegal instruction exception
       if ( illegal_insn || illegal_insn_load || illegal_insn_store ) begin
         ara_req_valid            = 1'b0;
