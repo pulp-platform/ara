@@ -686,9 +686,15 @@ module sldu import ara_pkg::*; import rvv_pkg::*; #(
       SLIDE_RUN_OSUM: begin
         // Short Note: For ordered sum reduction instruction, only one lane has a valid data, and it is sent to the next lane
         // Don't wait for mask bits
+        // The partial sum moves from lane to lane in element order, starting from lane 0.
+        // Only take it from the lane that processes the current element: a lane that has
+        // already finished its share of the reduction can present, on the same interface,
+        // the operand of the next slide instruction (e.g., a reshuffle).
+        automatic int unsigned src_lane = (vinsn_issue_q.vl - issue_cnt_q) % NrLanes;
+
         if (!result_queue_full) begin
           for (int lane = 0; lane < NrLanes; lane++) begin
-            if (sldu_operand_valid[lane]) begin
+            if (sldu_operand_valid[lane] && lane == src_lane) begin
               automatic int tgt_lane = (lane == NrLanes - 1) ? 0 : lane + 1;
               // Send result to lane 0
               if (issue_cnt_q == 1) tgt_lane = 0;

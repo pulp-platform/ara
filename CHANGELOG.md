@@ -59,6 +59,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
  - Fix the missing `x` factor in the `log` polynomial (FP64 and FP32)
  - Check the imaginary parts of the `fft` result
  - Fix the `axi_cut` parameter names in `ara_soc` for gate-level simulation
+ - Fix ordered FP reductions taking the operand of the next slide instruction as a partial sum
 
 ### Added
 
