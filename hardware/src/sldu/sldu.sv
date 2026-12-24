@@ -352,6 +352,7 @@ module sldu import ara_pkg::*; import rvv_pkg::*; #(
     SLIDE_IDLE,
     SLIDE_RUN,
     SLIDE_RUN_VSLIDE1UP_FIRST_WORD,
+    SLIDE_RUN_VSLIDE1DOWN_LAST_WORD,
     SLIDE_RUN_OSUM,
     SLIDE_WAIT_OSUM,
     SLIDE_NP2_SETUP,
@@ -638,7 +639,12 @@ module sldu import ara_pkg::*; import rvv_pkg::*; #(
             red_stride_cnt_d = 1;
 
             // If this is a vslide1down, fill up the last position with the scalar operand
-            if (vinsn_issue_q.op == VSLIDEDOWN && vinsn_issue_q.use_scalar_op) begin
+            if (vinsn_issue_q.op == VSLIDEDOWN && vinsn_issue_q.use_scalar_op &&
+                (int'(out_pnt_q) + int'(issue_cnt_q) == NrLanes * 8)) begin
+              // The elements coming from the VRF fill up this word completely. The scalar
+              // operand is the first element of the next word: write it in an extra cycle.
+              state_d = SLIDE_RUN_VSLIDE1DOWN_LAST_WORD;
+            end else if (vinsn_issue_q.op == VSLIDEDOWN && vinsn_issue_q.use_scalar_op) begin
               // Copy the scalar operand to the last word
               automatic int out_seq_byte = issue_cnt_q;
               automatic int out_byte = shuffle_index(out_seq_byte, NrLanes, vinsn_issue_q.vtype.vsew);
@@ -674,14 +680,78 @@ module sldu import ara_pkg::*; import rvv_pkg::*; #(
             end
 
             // Increment vector instruction queue pointers and counters
-            vinsn_queue_d.issue_pnt += 1;
-            vinsn_queue_d.issue_cnt -= 1;
+            if (state_d != SLIDE_RUN_VSLIDE1DOWN_LAST_WORD) begin
+              vinsn_queue_d.issue_pnt += 1;
+              vinsn_queue_d.issue_cnt -= 1;
+            end
           end
         end
         if (state_q == SLIDE_NP2_COMMIT)
           if (slide_np2_buf_valid_q && sldu_operand_ready_q[0])
             // Reset the buffer-valid if the buffer is read, by default
             slide_np2_buf_valid_d = 1'b0;
+      end
+      SLIDE_RUN_VSLIDE1DOWN_LAST_WORD: begin
+        // vslide1down, when the elements coming from the VRF ended exactly at the end of
+        // a VRF word: the scalar operand is the first element of a new word, which holds
+        // no other element of this instruction. No source operand is needed.
+        if (!result_queue_full && (vinsn_issue_q.vm || (|mask_valid_q))) begin
+          // Initialize id and addr fields of the result queue requests
+          for (int lane = 0; lane < NrLanes; lane++) begin
+            result_queue_d[result_queue_write_pnt_q][lane].id   = vinsn_issue_q.id;
+            result_queue_d[result_queue_write_pnt_q][lane].addr =
+              vaddr(vinsn_issue_q.vd, NrLanes, VLEN) + vrf_pnt_q;
+          end
+
+          // Copy the scalar operand to the first element of the word (lane 0, offset 0)
+          unique case (vinsn_issue_q.vtype.vsew)
+            EW8: begin
+              result_queue_d[result_queue_write_pnt_q][0].wdata[7:0] =
+                vinsn_issue_q.scalar_op[7:0];
+              result_queue_d[result_queue_write_pnt_q][0].be[0:0] =
+                vinsn_issue_q.vm || mask_q[0][0];
+            end
+            EW16: begin
+              result_queue_d[result_queue_write_pnt_q][0].wdata[15:0] =
+                vinsn_issue_q.scalar_op[15:0];
+              result_queue_d[result_queue_write_pnt_q][0].be[1:0] =
+                {2{vinsn_issue_q.vm || mask_q[0][0]}};
+            end
+            EW32: begin
+              result_queue_d[result_queue_write_pnt_q][0].wdata[31:0] =
+                vinsn_issue_q.scalar_op[31:0];
+              result_queue_d[result_queue_write_pnt_q][0].be[3:0] =
+                {4{vinsn_issue_q.vm || mask_q[0][0]}};
+            end
+            EW64: begin
+              result_queue_d[result_queue_write_pnt_q][0].wdata[63:0] =
+                vinsn_issue_q.scalar_op[63:0];
+              result_queue_d[result_queue_write_pnt_q][0].be[7:0] =
+                {8{vinsn_issue_q.vm || mask_q[0][0]}};
+            end
+            default:;
+          endcase
+
+          // We used all the bits of the mask
+          mask_ready_d = !vinsn_issue_q.vm;
+
+          // Increment VRF address
+          vrf_pnt_d = vrf_pnt_q + 1;
+
+          // Send result to the VRF
+          result_queue_cnt_d += 1;
+          result_queue_valid_d[result_queue_write_pnt_q] = '1;
+          result_queue_write_pnt_d                       = result_queue_write_pnt_q + 1;
+          if (result_queue_write_pnt_q == ResultQueueDepth-1)
+            result_queue_write_pnt_d = '0;
+
+          // Back to idle
+          state_d = SLIDE_IDLE;
+
+          // Increment vector instruction queue pointers and counters
+          vinsn_queue_d.issue_pnt += 1;
+          vinsn_queue_d.issue_cnt -= 1;
+        end
       end
       SLIDE_RUN_OSUM: begin
         // Short Note: For ordered sum reduction instruction, only one lane has a valid data, and it is sent to the next lane
