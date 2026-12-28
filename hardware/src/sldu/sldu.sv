@@ -243,7 +243,8 @@ module sldu import ara_pkg::*; import rvv_pkg::*; #(
     );
 
     // Sample only SLDU mask valid
-    assign mask_valid_d[l] = mask_valid_i[l] & ~vinsn_issue_q.vm & vinsn_issue_valid_q;
+    assign mask_valid_d[l] = mask_valid_i[l] & ~vinsn_issue_q.vm & vinsn_issue_valid_q &
+                             !(vinsn_issue_q.vfu inside {VFU_Alu, VFU_MFpu});
   end
 
 
